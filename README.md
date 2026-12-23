@@ -1,14 +1,18 @@
 # claude-waiting
 
-Claude Code 停下來等你時，立刻通知 Mac 和手機，並在 Mac 選單列顯示每個 session 等了多久、額度還剩多少。
+English | [繁體中文](README.zh-TW.md)
 
-## 需求
-- macOS、VS Code（點清單上的 session 會用它打開資料夾）
-- [SwiftBar](https://github.com/swiftbar/SwiftBar)：`brew install --cask swiftbar`
-- 手機通知：[ntfy](https://ntfy.sh) App
+Get notified on your Mac and phone the moment Claude Code stops to wait for you. The macOS menu bar shows how long each session has been waiting and how much of your usage limit is left.
 
-## 安裝
-在這個資料夾執行：
+The menu and notifications are in Traditional Chinese. Menu labels below are given in English with the original text.
+
+## Requirements
+- macOS and VS Code (clicking a session in the menu opens its folder in VS Code)
+- [SwiftBar](https://github.com/swiftbar/SwiftBar): `brew install --cask swiftbar`
+- For phone notifications: the [ntfy](https://ntfy.sh) app
+
+## Install
+Run these in this folder:
 
 ```sh
 defaults write com.ameba.SwiftBar PluginDirectory -string "$PWD/plugins"
@@ -16,27 +20,30 @@ defaults write com.ameba.SwiftBar PluginDirectory -string "$PWD/plugins"
 open -a SwiftBar
 ```
 
-1. `install.py` 會備份 `~/.claude/settings.json`，加入 hook 和狀態列（已有狀態列就不更動），並印出隨機產生的 ntfy 頻道。
-2. 在手機的 ntfy App 訂閱該頻道。頻道名稱等於密碼，不要公開。
-3. 系統設定 → 通知 → SwiftBar：允許通知，樣式選「持續顯示」。
-4. 在選單列按「送一則測試通知」。
+1. `install.py` backs up `~/.claude/settings.json`, adds the hooks and a status line (an existing status line is left alone), and prints a randomly generated ntfy topic.
+2. Subscribe to that topic in the ntfy app on your phone. Treat the topic name like a password and keep it private.
+3. In System Settings → Notifications → SwiftBar, allow notifications and choose the persistent style.
+4. In the menu bar, click "Send a test notification" (送一則測試通知).
 
-移動資料夾前先執行 `install.py --uninstall`，移動後再重新安裝。
+Before moving this folder, run `install.py --uninstall`, then install again from the new location.
 
-## 設定
+## Settings
 `~/Library/Application Support/claude-waiting/config.json`
 
-| 欄位 | 用途 |
+| Field | Purpose |
 |---|---|
-| `phone` / `mute` / `summary` | 手機通知、全部靜音、手機摘要（選單也能切換） |
-| `no_summary` | 不送摘要的專案資料夾名稱，例如 `["my-secret-project"]` |
-| `topic` | ntfy 頻道 |
+| `phone` / `mute` / `summary` | Phone notifications, mute everything, phone summaries (also in the menu) |
+| `no_summary` | Project folder names whose summaries are never sent, e.g. `["my-secret-project"]` |
+| `topic` | ntfy topic |
 
-## 隱私
-手機通知會經過公開的 ntfy.sh 伺服器，沒有端對端加密。內容包含專案資料夾名稱、狀態、執行時間、剩餘額度，以及最多 80 字的摘要。像金鑰的長字串會遮掉，但不保證擋下所有敏感內容。
+## Privacy
+Phone notifications go through the public ntfy.sh server without end-to-end encryption. They contain the project folder name, status, working time, remaining usage limit, and a summary of up to 80 characters. Long strings that look like keys are masked, but this is not guaranteed to catch all sensitive content.
 
-## 測試與移除
+## Test and uninstall
 ```sh
 /usr/bin/python3 test_core.py
 /usr/bin/python3 install.py --uninstall
 ```
+
+## License
+[MIT](LICENSE)
