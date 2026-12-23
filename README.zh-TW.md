@@ -18,12 +18,18 @@ defaults write com.ameba.SwiftBar PluginDirectory -string "$PWD/plugins"
 open -a SwiftBar
 ```
 
-1. `install.py` 會備份 `~/.claude/settings.json`，加入 hook 和狀態列（已有狀態列就不更動），並印出隨機產生的 ntfy 頻道。
+1. `install.py` 會先詢問提醒時間和手機通知設定（直接按 Enter 使用括號裡的值），再備份 `~/.claude/settings.json`，加入 hook 和狀態列（已有狀態列就不更動），並印出隨機產生的 ntfy 頻道。
 2. 在手機的 ntfy App 訂閱該頻道。頻道名稱等於密碼，不要公開。
 3. 系統設定 → 通知 → SwiftBar：允許通知，樣式選「持續顯示」。
 4. 在選單列按「送一則測試通知」。
 
 移動資料夾前先執行 `install.py --uninstall`，移動後再重新安裝。
+
+## 功能
+- **減少手機干擾**：30 秒內做完的回覆只通知 Mac。等權限、提問和出錯一定會通知手機。
+- **複製接續指令**：複製某個 session 的 `cd <資料夾> && claude --resume <id>`，在另一個終端機接著做。請先離開原本的 session，否則對話會分岔。
+- **卡住提醒**：執行中的 session 15 分鐘沒動靜時顯示 🟠，並通知一次。長時間的編譯或測試也可能觸發。
+- **檢查是否正常運作**：從選單執行，或執行 `/usr/bin/python3 check.py`。會檢查 hook、SwiftBar、ntfy，以及選用的 Tailscale、SSH、tmux，不會送出通知。
 
 ## Windows
 這個專案是 macOS 的範例，不能直接在 Windows 上執行。要移植的話，需要替換這些部分：
@@ -43,12 +49,17 @@ open -a SwiftBar
 `core.py` 的狀態、計時、提醒與額度邏輯，以及 ntfy 手機通知可以沿用。
 
 ## 設定
+重新執行 `install.py` 可以改常用設定，也可以直接編輯檔案：
+
 `~/Library/Application Support/claude-waiting/config.json`
 
 | 欄位 | 用途 |
 |---|---|
 | `phone` / `mute` / `summary` | 手機通知、全部靜音、手機摘要（選單也能切換） |
 | `no_summary` | 不送摘要的專案資料夾名稱，例如 `["my-secret-project"]` |
+| `reminders` | 等待幾分鐘後再提醒，預設 `[10, 30]`，`[]` 表示不提醒 |
+| `phone_min_seconds` | 比這更快做完的回覆不通知手機，預設 30，`0` 表示一律通知 |
+| `stall_minutes` | 幾分鐘沒動靜算卡住，預設 15，`0` 表示關閉 |
 | `topic` | ntfy 頻道 |
 
 ## 隱私

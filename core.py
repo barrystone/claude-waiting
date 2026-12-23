@@ -1,5 +1,5 @@
 """共用邏輯：事件 -> 狀態、提醒門檻、選單文字、檔案與通知。"""
-import fcntl, json, os, re, subprocess, sys, tempfile
+import fcntl, json, os, re, shlex, subprocess, sys, tempfile
 from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -7,7 +7,7 @@ HOME = os.environ.get("CLAUDE_WAITING_HOME") or os.path.expanduser("~/Library/Ap
 STATE = os.path.join(HOME, "state")
 CONFIG = os.path.join(HOME, "config.json")
 LIMITS = os.path.join(HOME, "limits.json")
-REMINDERS = (10, 30)          # 分鐘
+REMINDERS = (10, 30)          # 分鐘，config 的 reminders 可以改
 EXPIRE = 24 * 3600
 LABEL = {"permission": ("🔴", "等你同意權限"), "question": ("🔴", "等你回答問題"),
          "error": ("🔴", "出錯停止了"), "limit": ("🔴", "額度用完或被限流"), "done": ("🟡", "做完了，等下一句"),
@@ -43,9 +43,11 @@ def apply_event(prev, e, now):
     if status is None:
         if prev:
             prev = dict(prev, updated=now)
+            prev.pop("stalled", None)
         return prev, False
     changed = status != cur
     new = {"id": e["session_id"], "cwd": e.get("cwd") or (prev or {}).get("cwd") or "",
+           "root": (prev or {}).get("root") or (prev or {}).get("cwd") or e.get("cwd") or "",   # 開始時的資料夾，接續對話要用
            "status": status, "updated": now, "tool": tool, "agent": agent,
            "since": now if changed or name == "UserPromptSubmit" else prev["since"]}
     # worked：這一輪實際執行的秒數，不含等你回覆的時間
@@ -61,10 +63,25 @@ def apply_event(prev, e, now):
         new["reminded"] = prev.get("reminded", 0)
     return new, changed and status not in ("running", "interrupted")
 
-def due_reminder(since, last, now):
+def due_reminder(since, last, now, reminders=REMINDERS):
     """該送的提醒門檻（分鐘），不用送則為 0；一次跨過多個只送最大的"""
-    hit = [m for m in REMINDERS if now - since >= m * 60 and m > last]
+    hit = [m for m in reminders if now - since >= m * 60 and m > last]
     return max(hit) if hit else 0
+
+def quick(prev, new, cfg):
+    """很快就做完的回覆，不必吵手機；沒看到這一輪開頭時不算"""
+    return bool(prev) and new["status"] == "done" and new["worked"] < cfg["phone_min_seconds"]
+
+def idle(s, now):
+    """執行中多久沒動靜（秒）；awake 是 Mac 睡醒的時間，睡眠期間不算"""
+    return now - max(s["updated"], s.get("awake", 0))
+
+def is_stalled(s, cfg, now):
+    limit = cfg.get("stall_minutes", 0) * 60
+    return s["status"] == "running" and limit > 0 and idle(s, now) >= limit
+
+def resume_command(s):
+    return "cd %s && claude --resume %s" % (shlex.quote(s.get("root") or s["cwd"]), s["id"])
 
 def duration(sec):
     m = int(max(0, sec) // 60)
@@ -161,16 +178,24 @@ def render(states, config, now, limits=None):
     out = [title + off, "---"]
     for s in waiting + busy:
         icon, text = LABEL[s["status"]]
+        if is_stalled(s, config, now):
+            icon, text = "🟠", "執行中，%s沒動靜" % duration(idle(s, now))
         doing = " · " + s["prompt"] if s.get("prompt") else ""
         out.append("%s %s%s　%s　%s | %s" % (icon, folder(s["cwd"]), doing, text, duration(now - s["since"]), _action("open", s["id"])))
     if not states:
         out.append("沒有進行中的 session")
+    else:
+        out.append("複製接續指令")
+        for s in waiting + busy:
+            doing = " · " + s["prompt"] if s.get("prompt") else ""
+            out.append("--%s%s | %s" % (folder(s["cwd"]), doing, _action("copy", s["id"])))
     out += ["---"] + limits_menu(limits or {}, now)
     out += ["---",
             "手機摘要：%s | %s" % ("開" if config.get("summary") else "關", _action("toggle", "summary")),
             "手機通知：%s | %s" % ("開" if config.get("phone") else "關", _action("toggle", "phone")),
             "全部靜音：%s | %s" % ("開" if config.get("mute") else "關", _action("toggle", "mute")),
             "送一則測試通知 | " + _action("test"),
+            "檢查是否正常運作 | bash=/usr/bin/python3 param1=%s terminal=true" % os.path.join(HERE, "check.py"),
             "清除等待中的項目 | " + _action("clear")]
     return "\n".join(out)
 
@@ -212,20 +237,27 @@ def load_states():
     return out
 
 def load_config():
-    return dict({"phone": True, "mute": False, "topic": "", "summary": True, "no_summary": []}, **(read_json(CONFIG) or {}))
+    cfg = dict({"phone": True, "mute": False, "topic": "", "summary": True, "no_summary": []}, **(read_json(CONFIG) or {}))
+    for key, default in (("phone_min_seconds", 30), ("stall_minutes", 15)):
+        if isinstance(cfg.get(key), bool) or not isinstance(cfg.get(key), (int, float)):   # 填錯時用預設值
+            cfg[key] = default
+    r = cfg.get("reminders")
+    if not isinstance(r, list) or any(isinstance(m, bool) or not isinstance(m, (int, float)) or m <= 0 for m in r):
+        cfg["reminders"] = list(REMINDERS)
+    return cfg
 
 def load_limits():
     return merge_limits(read_json(LIMITS), None)
 
 # ---------- 通知 ----------
 def notify(title, body, phone_text):
-    """在獨立程序送出，不等待結果"""
+    """在獨立程序送出，不等待結果；phone_text 空白時不送手機"""
     cfg = load_config()
     if cfg["mute"]:
         return
     if os.environ.get("CLAUDE_WAITING_DRY"):
         with open(os.path.join(HOME, "dry.log"), "a") as f:
-            f.write("mac %s %s\n" % (title, body) + ("phone %s\n" % phone_text if cfg["phone"] else ""))
+            f.write("mac %s %s\n" % (title, body) + ("phone %s\n" % phone_text if cfg["phone"] and phone_text else ""))
         return
     subprocess.Popen(["/usr/bin/python3", os.path.join(HERE, "send.py"), title, body,
                       phone_text if cfg["phone"] else ""],

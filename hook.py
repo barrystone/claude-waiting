@@ -10,19 +10,22 @@ def main():
         return
     path = core.state_path(e["session_id"])
     with core.lock():
-        new, alert = core.apply_event(core.read_json(path), e, time.time())
+        prev = core.read_json(path)
+        new, alert = core.apply_event(prev, e, time.time())
         if new is None:
             if os.path.exists(path):
                 os.remove(path)
         else:
             core.write_json(path, new)
     if alert:
+        cfg = core.load_config()
         text = core.LABEL[new["status"]][1]
         text += core.worked(new)
         name, brief = core.folder(new["cwd"]), core.summary(e)
         limits = core.limits_line(core.load_limits(), time.time())
-        phone = [name + "：" + text, brief if core.summary_allowed(core.load_config(), new["cwd"]) else "", limits]
-        core.notify(name, "\n".join(x for x in (text, brief) if x), "\n".join(x for x in phone if x))
+        phone = [name + "：" + text, brief if core.summary_allowed(cfg, new["cwd"]) else "", limits]
+        core.notify(name, "\n".join(x for x in (text, brief) if x), 
+                    "" if core.quick(prev, new, cfg) else "\n".join(x for x in phone if x))
 
 if __name__ == "__main__":
     try:

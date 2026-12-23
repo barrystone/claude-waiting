@@ -1,4 +1,4 @@
-"""選單動作：open <id> | toggle phone|mute|summary | test | clear"""
+"""選單動作：open <id> | copy <id> | toggle phone|mute|summary | test | clear"""
 import os, subprocess, sys
 import core
 
@@ -7,6 +7,11 @@ def main(cmd, arg=None):
         s = core.read_json(core.state_path(arg))
         if s and os.path.isdir(s["cwd"]):
             subprocess.run(["/usr/bin/open", "-a", "Visual Studio Code", s["cwd"]])
+    elif cmd == "copy" and core.valid_id(arg):
+        s = core.read_json(core.state_path(arg))
+        if s:   # 指定 UTF-8，否則中文路徑會變亂碼
+            subprocess.run(["/usr/bin/pbcopy"], input=core.resume_command(s).encode(),
+                           env=dict(os.environ, LC_ALL="en_US.UTF-8"))
     elif cmd == "toggle" and arg in ("phone", "mute", "summary"):
         with core.lock():
             cfg = core.load_config()

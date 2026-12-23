@@ -1,5 +1,5 @@
-import json, os, subprocess, sys, tempfile, unittest
-import core, install
+import contextlib, io, json, os, shlex, subprocess, sys, tempfile, time, unittest
+import check, core, install
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = {"phone": True, "mute": False}
 
@@ -96,6 +96,45 @@ class Summary(unittest.TestCase):
         st, n = run((0, ev("StopFailure", error="rate_limit")))
         self.assertEqual((st["status"], n), ("limit", [True]))
 
+class Stall(unittest.TestCase):
+    CFG = dict(CFG, stall_minutes=15)
+    def test_threshold_and_off(self):
+        st, _ = run((0, ev("UserPromptSubmit")))
+        self.assertFalse(core.is_stalled(st, self.CFG, 899))
+        self.assertTrue(core.is_stalled(st, self.CFG, 900))
+        self.assertFalse(core.is_stalled(st, dict(CFG, stall_minutes=0), 9999))
+        self.assertFalse(core.is_stalled(dict(st, awake=800), self.CFG, 1000))
+        self.assertIn("15 分沒動靜", core.render([st], self.CFG, 900))
+    def test_waiting_is_not_stalled(self):
+        st, _ = run((0, ev("Stop")))
+        self.assertFalse(core.is_stalled(st, self.CFG, 9999))
+    def test_any_activity_clears_flag(self):
+        st, _ = run((0, ev("UserPromptSubmit")))
+        for e in (ev("PostToolUse", tool_name="Read"), ev("PostToolUse", tool_name="Read", agent_id="a")):
+            new, _ = core.apply_event(dict(st, stalled=True), e, 1000)
+            self.assertNotIn("stalled", new)
+            self.assertFalse(core.is_stalled(new, self.CFG, 1001))
+
+class Resume(unittest.TestCase):
+    def test_uses_starting_folder_and_quotes(self):
+        st, _ = run((0, ev("UserPromptSubmit", cwd="/x/it's 我的")), (1, ev("Stop", cwd="/x/other")))
+        self.assertEqual(st["cwd"], "/x/other")
+        self.assertEqual(shlex.split(core.resume_command(st)),
+                         ["cd", "/x/it's 我的", "&&", "claude", "--resume", "s1"])
+    def test_menu_has_copy_item(self):
+        st, _ = run((0, ev("Stop")))
+        self.assertIn("--proj | ", core.render([st], CFG, 1))
+        self.assertNotIn("複製接續指令", core.render([], CFG, 1))
+
+class Check(unittest.TestCase):
+    def test_hooks_ok(self):
+        s = install.merge({})
+        self.assertTrue(check.hooks_ok(s))
+        del s["hooks"]["Stop"]
+        self.assertFalse(check.hooks_ok(s)); self.assertFalse(check.hooks_ok({}))
+    def test_hook_works(self):
+        self.assertTrue(check.hook_works())
+
 class Reminders(unittest.TestCase):
     def test_thresholds(self):
         self.assertEqual(core.due_reminder(0, 0, 599), 0)
@@ -173,7 +212,7 @@ class Files(unittest.TestCase):
     def test_summary_on_phone_unless_excluded_or_off(self):
         os.makedirs(self.d, exist_ok=True)
         def phone(cwd, **cfg):
-            json.dump(dict({"no_summary": ["private-proj"]}, **cfg), open(self.d + "/config.json", "w"))
+            json.dump(dict({"no_summary": ["private-proj"], "phone_min_seconds": 0}, **cfg), open(self.d + "/config.json", "w"))
             open(self.d + "/dry.log", "w").close()
             self.hook(json.dumps(ev("UserPromptSubmit")))
             self.hook(json.dumps(ev("Stop", cwd=cwd, last_assistant_message="完成登入頁")))
@@ -199,10 +238,66 @@ class Files(unittest.TestCase):
         for _ in range(2):
             subprocess.run(["/usr/bin/python3", HERE + "/plugins/claude-waiting.10s.py"], env=self.env, capture_output=True)
         self.assertEqual(len([l for l in self.sent() if l.startswith("phone")]), 2)  # 立即 + 10 分
+    def plugin(self, **env):
+        return subprocess.run(["/usr/bin/python3", HERE + "/plugins/claude-waiting.10s.py"],
+                              env=dict(self.env, **env), capture_output=True, text=True)
+    def edit(self, **k):
+        p = self.d + "/state/s1.json"
+        s = json.load(open(p)); s.update(k); json.dump(s, open(p, "w"))
+    def phone(self):
+        return [l for l in self.sent() if l.startswith("phone")]
+    def test_quick_reply_skips_phone_but_not_mac(self):
+        self.hook(json.dumps(ev("UserPromptSubmit"))); self.hook(json.dumps(ev("Stop")))
+        self.assertEqual(self.phone(), [])
+        self.assertEqual(len([l for l in self.sent() if l.startswith("mac")]), 1)
+    def test_quick_permission_still_reaches_phone(self):
+        self.hook(json.dumps(ev("UserPromptSubmit"))); self.hook(json.dumps(ev("PermissionRequest", tool_name="Bash")))
+        self.assertEqual(len(self.phone()), 1)
+    def test_bad_config_numbers_use_defaults(self):
+        json.dump({"phone_min_seconds": "x", "stall_minutes": None}, open(self.d + "/config.json", "w"))
+        self.assertEqual(self.hook(json.dumps(ev("UserPromptSubmit"))).returncode, 0)
+        self.hook(json.dumps(ev("PermissionRequest", tool_name="Bash")))
+        self.assertEqual(len(self.phone()), 1)
+        self.assertEqual(self.plugin().returncode, 0)
+    def test_custom_reminders(self):
+        for value, count in (([1], 2), ([], 1), (["x"], 1)):   # 立即那則 + 提醒；填錯時用 10、30 分
+            json.dump({"reminders": value}, open(self.d + "/config.json", "w"))
+            open(self.d + "/dry.log", "w").close()
+            self.hook(json.dumps(ev("SessionEnd"))); self.hook(json.dumps(ev("Stop")))
+            self.edit(since=time.time() - 90); self.plugin()
+            self.assertEqual(len(self.phone()), count, value)
+    def test_stall_alerts_once_until_activity(self):
+        self.hook(json.dumps(ev("UserPromptSubmit"))); self.edit(updated=time.time() - 1000)
+        self.plugin(); self.plugin()
+        self.assertEqual(len(self.phone()), 1); self.assertIn("沒動靜", self.phone()[0])
+        self.hook(json.dumps(ev("PostToolUse", tool_name="Read"))); self.edit(updated=time.time() - 1000)
+        self.plugin()
+        self.assertEqual(len(self.phone()), 2)
+    def test_no_stall_alert_right_after_sleep(self):
+        self.hook(json.dumps(ev("UserPromptSubmit"))); self.edit(updated=time.time() - 5000)
+        open(self.d + "/last_render", "w").write(str(time.time() - 4000))
+        self.plugin(SWIFTBAR="1"); self.plugin(SWIFTBAR="1")
+        self.assertEqual(self.sent(), [])
     def test_mute(self):
         subprocess.run(["/usr/bin/python3", HERE + "/action.py", "toggle", "mute"], env=self.env, check=True)
         self.hook(json.dumps(ev("Stop")))
         self.assertEqual(self.sent(), [])
+
+class Ask(unittest.TestCase):
+    CUR = {"reminders": [5, 20], "stall_minutes": 15, "phone": True, "phone_min_seconds": 30, "summary": False}
+    def ask(self, *answers):
+        left = list(answers)
+        with contextlib.redirect_stdout(io.StringIO()):
+            out = install.ask(self.CUR, lambda prompt: left.pop(0))
+        self.assertEqual(left, [])
+        return out
+    def test_enter_keeps_current_values(self):
+        self.assertEqual(self.ask("", "", "", "", ""), self.CUR)
+    def test_answers_and_retry_on_bad_input(self):
+        self.assertEqual(self.ask("abc", "30, 10", "-1", "0", "maybe", "Y", "60", "yes"),
+                         {"reminders": [10, 30], "stall_minutes": 0, "phone": True, "phone_min_seconds": 60, "summary": True})
+    def test_phone_off_skips_phone_questions(self):
+        self.assertEqual(self.ask("0", "", "n"), {"reminders": [], "stall_minutes": 15, "phone": False})
 
 class Install(unittest.TestCase):
     def test_merge_idempotent_and_uninstall_restores(self):
