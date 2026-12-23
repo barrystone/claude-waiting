@@ -25,6 +25,23 @@ open -a SwiftBar
 
 移動資料夾前先執行 `install.py --uninstall`，移動後再重新安裝。
 
+## Windows
+這個專案是 macOS 的範例，不能直接在 Windows 上執行。要移植的話，需要替換這些部分：
+
+| 部分 | macOS（本專案） | Windows 對應做法 |
+|---|---|---|
+| 常駐顯示 | SwiftBar 選單列 | 系統匣圖示，例如 `pystray`（圖示旁不能顯示文字） |
+| 電腦通知 | SwiftBar | Windows Toast 通知 |
+| 音效 | `afplay` | `winsound` |
+| 檔案鎖 | `fcntl` | `msvcrt` |
+| Python 路徑 | `/usr/bin/python3` | 自行安裝的 Python 路徑 |
+| 資料位置 | `~/Library/Application Support` | `%LOCALAPPDATA%` |
+| 打開 VS Code | `open -a` | `code` 指令 |
+
+讀寫檔案時也要指定 UTF-8，並修改 `core.py` 的 `no_summary` 判斷：它用 `/` 切割路徑，遇到 Windows 的 `\` 路徑時，被排除的專案仍會送出摘要。
+
+`core.py` 的狀態、計時、提醒與額度邏輯，以及 ntfy 手機通知可以沿用。
+
 ## 設定
 `~/Library/Application Support/claude-waiting/config.json`
 

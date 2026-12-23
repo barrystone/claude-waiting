@@ -27,6 +27,23 @@ open -a SwiftBar
 
 Before moving this folder, run `install.py --uninstall`, then install again from the new location.
 
+## Windows
+This project is a macOS example and does not run on Windows as is. To port it, you would need to replace:
+
+| Part | macOS (this repo) | Windows equivalent |
+|---|---|---|
+| Always-visible status | SwiftBar menu bar | System tray icon, e.g. `pystray` (no text next to the icon) |
+| Desktop notifications | SwiftBar | Windows toast notifications |
+| Sound | `afplay` | `winsound` |
+| File locking | `fcntl` | `msvcrt` |
+| Python path | `/usr/bin/python3` | Path to your installed Python |
+| Data folder | `~/Library/Application Support` | `%LOCALAPPDATA%` |
+| Opening VS Code | `open -a` | `code` command |
+
+Also specify UTF-8 when reading and writing files, and update the `no_summary` check in `core.py`: it splits paths on `/`, so with Windows `\` paths excluded projects would still have their summaries sent.
+
+The status, timer, reminder and usage limit logic in `core.py` and the ntfy phone notifications can be reused.
+
 ## Settings
 `~/Library/Application Support/claude-waiting/config.json`
 
