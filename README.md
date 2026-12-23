@@ -4,7 +4,7 @@ English | [繁體中文](README.zh-TW.md)
 
 Get notified on your Mac and phone the moment Claude Code stops to wait for you. The macOS menu bar shows how long each session has been waiting and how much of your usage limit is left.
 
-The menu and notifications are in Traditional Chinese. Menu labels below are given in English with the original text.
+The installer runs in English or Traditional Chinese. The menu, notifications and health check are in Traditional Chinese. Menu labels below are given in English with the original text.
 
 ## Requirements
 - macOS and VS Code (clicking a session in the menu opens its folder in VS Code)
@@ -20,7 +20,7 @@ defaults write com.ameba.SwiftBar PluginDirectory -string "$PWD/plugins"
 open -a SwiftBar
 ```
 
-1. `install.py` asks for your reminder times and phone settings (press Enter to keep the value in brackets), backs up `~/.claude/settings.json`, adds the hooks and a status line (an existing status line is left alone), and prints a randomly generated ntfy topic.
+1. `install.py` asks for a language, your reminder times and phone settings (press Enter to keep the value in brackets), backs up `~/.claude/settings.json`, adds the hooks and a status line (an existing status line is left alone), and prints a randomly generated ntfy topic.
 2. Subscribe to that topic in the ntfy app on your phone. Treat the topic name like a password and keep it private.
 3. In System Settings → Notifications → SwiftBar, allow notifications and choose the persistent style.
 4. In the menu bar, click "Send a test notification" (送一則測試通知).

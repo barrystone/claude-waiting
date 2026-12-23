@@ -288,9 +288,16 @@ class Ask(unittest.TestCase):
     def ask(self, *answers):
         left = list(answers)
         with contextlib.redirect_stdout(io.StringIO()):
-            out = install.ask(self.CUR, lambda prompt: left.pop(0))
+            out = install.ask(self.CUR, "en", lambda prompt: left.pop(0))
         self.assertEqual(left, [])
         return out
+    def test_language(self):
+        self.assertEqual(install.TEXT["zh"].keys(), install.TEXT["en"].keys())
+        self.assertEqual(install.default_lang({"lang": "en"}), "en")
+        self.assertIn(install.default_lang({"lang": "xx"}), install.TEXT)
+        left = ["fr", "ZH"]
+        self.assertEqual(install.ask_lang("en", lambda prompt: left.pop(0)), "zh")
+        self.assertEqual(install.ask_lang("en", lambda prompt: ""), "en")
     def test_enter_keeps_current_values(self):
         self.assertEqual(self.ask("", "", "", "", ""), self.CUR)
     def test_answers_and_retry_on_bad_input(self):

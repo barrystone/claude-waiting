@@ -18,7 +18,7 @@ defaults write com.ameba.SwiftBar PluginDirectory -string "$PWD/plugins"
 open -a SwiftBar
 ```
 
-1. `install.py` 會先詢問提醒時間和手機通知設定（直接按 Enter 使用括號裡的值），再備份 `~/.claude/settings.json`，加入 hook 和狀態列（已有狀態列就不更動），並印出隨機產生的 ntfy 頻道。
+1. `install.py` 會先詢問語言（中文或英文）、提醒時間和手機通知設定（直接按 Enter 使用括號裡的值），再備份 `~/.claude/settings.json`，加入 hook 和狀態列（已有狀態列就不更動），並印出隨機產生的 ntfy 頻道。
 2. 在手機的 ntfy App 訂閱該頻道。頻道名稱等於密碼，不要公開。
 3. 系統設定 → 通知 → SwiftBar：允許通知，樣式選「持續顯示」。
 4. 在選單列按「送一則測試通知」。
